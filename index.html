@@ -44,7 +44,7 @@ details.mais{margin-top:10px}details.mais summary{font-size:14px;color:var(--mu)
 .leg label{display:flex;align-items:center;gap:12px;font-size:16px;padding:9px 0}.leg i{width:20px;height:20px;border-radius:4px;display:inline-block;border:1px solid #0003}.leg input{width:24px;height:24px}
 .lbl{position:fixed;transform:translate(-50%,-120%);background:#0f172aee;color:#fff;font:800 13px/1.2 system-ui,Arial;padding:4px 8px;border-radius:7px;white-space:nowrap;pointer-events:none;border:1px solid #fff6;z-index:3}
 .lbl.pn{background:#fde68a;color:#111;border-color:#a16207;font-size:12px;padding:2px 6px;transform:translate(-50%,-50%);border-radius:10px}.lbl.pn.sel{background:#0284c7;color:#fff}
-.lbl.mv{background:#0284c7ee;font-size:14px;padding:6px 10px}
+.lbl.mv{background:#0284c7ee;font-size:14px;padding:6px 10px} .lbl.cota{background:#e0f2fe;color:#0369a1;border-color:#0369a1;font-size:12px;padding:1px 6px;transform:translate(-50%,-50%);border-radius:6px} .lbl.cota.fora{background:#fff;color:#111;border-color:#334155}
 #msg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:#0f172add;color:#fff;padding:14px 18px;border-radius:12px;font-size:15px;text-align:center;pointer-events:none;transition:opacity .5s;z-index:9;max-width:86vw}
 #filtros{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 66px);display:none;gap:6px;padding:0 10px;z-index:5;overflow-x:auto;scrollbar-width:none}
 #filtros button{flex:none;height:38px;padding:0 12px;border-radius:19px;border:1px solid var(--bd);background:var(--pn);color:var(--mu);font-size:14px;font-weight:700;text-decoration:line-through}
@@ -70,7 +70,7 @@ details.mais{margin-top:10px}details.mais summary{font-size:14px;color:var(--mu)
     <div class="t">Explodir</div><input type="range" id="exp" min="0" max="1" step="0.05" value="0">
     <label class="ck"><input type="checkbox" id="vPortas" checked> Portas e frentes</label>
     <label class="ck"><input type="checkbox" id="vFundo" checked> Fundos 6mm</label>
-    <label class="ck"><input type="checkbox" id="vNum" checked> Número das peças (o mesmo da etiqueta)</label>
+    <label class="ck"><input type="checkbox" id="vNum" checked> Número das peças (o mesmo da etiqueta)</label>     <label class="ck"><input type="checkbox" id="vCotas" checked> Medidas: vãos, espaços e medida do móvel</label>
     <details class="mais"><summary>Mais opções</summary>
     <label class="ck"><input type="checkbox" id="vTransp"> Peças transparentes (ver o fundo dos furos)</label>
     <label class="ck"><input type="checkbox" id="vRot"> Números em cima dos furos</label>
@@ -120,10 +120,12 @@ function montar(mv, detalhe){
     const X = new THREE.Vector3(...p.X), Y = new THREE.Vector3(...p.Y), Z = new THREE.Vector3(...p.Z); let O = new THREE.Vector3(...p.O);
     const mirror = X.clone().cross(Y).dot(Z) < 0, Xr = mirror ? X.clone().multiplyScalar(-1) : X; if (mirror) O = O.clone().add(X.clone().multiplyScalar(p.W));
     const m = new THREE.Matrix4().makeBasis(Xr, Y, Z).setPosition(O), g = new THREE.Group(); raiz.add(g);
-    const geo = new THREE.ExtrudeGeometry(shapeDe(p.cont || [[0,0],[p.W,0],[p.W,p.H],[0,p.H]], p.W, mirror), { depth: p.T, bevelEnabled:false, curveSegments: detalhe ? 12 : 4 });
+    let geo; if (p.poly && p.poly.v && p.poly.f) { const ar = []; p.poly.f.forEach(fc => { for (let i = 1; i + 1 < fc.length; i++) [fc[0], fc[i], fc[i+1]].forEach(ix => ar.push(...p.poly.v[ix])); }); geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(ar, 3)); geo.computeVertexNormals(); }
+    else geo = new THREE.ExtrudeGeometry(shapeDe(p.cont || [[0,0],[p.W,0],[p.W,p.H],[0,p.H]], p.W, mirror), { depth: p.T, bevelEnabled:false, curveSegments: detalhe ? 12 : 4 });
+    const mG = p.poly && p.poly.v ? new THREE.Matrix4() : m;
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.cor, roughness: .8, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1 }));
-    mesh.matrixAutoUpdate = false; mesh.matrix.copy(m); g.add(mesh);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), linhaMat); edges.matrixAutoUpdate = false; edges.matrix.copy(m); g.add(edges);
+    mesh.matrixAutoUpdate = false; mesh.matrix.copy(mG); g.add(mesh);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), linhaMat); edges.matrixAutoUpdate = false; edges.matrix.copy(mG); g.add(edges);
     const us = [];
     if (detalhe) p.us.forEach(u => {
       let ug, cx, cy; const prof = Math.max(0.6, u.prof || 0.6), up = 0.35;
@@ -141,6 +143,11 @@ function montar(mv, detalhe){
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: e.cor, roughness:.8 })); mesh.position.set(...e.c); g.add(mesh);
     const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), linhaMat); ed.position.set(...e.c); g.add(ed);
     objs.push({ g, mesh, edges: ed, p: { nome: e.nome, W: e.d[0], H: e.d[1], T: e.d[2], us: [], cor: e.cor, chapa: '' }, base: new THREE.Vector3(...e.c), us: [] }); });
+  if (detalhe && Array.isArray(mv.cotas) && mv.cotas.length) { const gc = new THREE.Group(), mc = new THREE.LineBasicMaterial({ color: 0x0369a1 }), mf = new THREE.LineBasicMaterial({ color: 0x334155 });
+    mv.cotas.forEach(c => { const a = new THREE.Vector3(...c.a), b = new THREE.Vector3(...c.b), d = b.clone().sub(a).normalize(), n = Math.abs(d.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0), t = 14;
+      const g = new THREE.BufferGeometry().setFromPoints([a, b, a.clone().addScaledVector(n, -t), a.clone().addScaledVector(n, t), b.clone().addScaledVector(n, -t), b.clone().addScaledVector(n, t)]);
+      gc.add(new THREE.LineSegments(g, c.tipo === 'fora' ? mf : mc)); });
+    gc.visible = !document.getElementById('vCotas') || document.getElementById('vCotas').checked; raiz.add(gc); raiz.userData.cotas = mv.cotas; raiz.userData.gCotas = gc; }
   return { raiz, objs };
 }
 // ---- câmera e toque
@@ -356,6 +363,7 @@ $('bPng').onclick = () => { renderer.setPixelRatio(3); tam(); camAt(); renderer.
   const a = document.createElement('a'); a.download = `${D.moveis[mvAtual].nome}${sel != null ? ' - ' + objs[sel].p.nome : ''}.png`; a.href = renderer.domElement.toDataURL('image/png'); a.click(); renderer.setPixelRatio(PR); tam(); };
 // ---- etiquetas na tela
 const lbls = [];
+document.getElementById('vCotas') && document.getElementById('vCotas').addEventListener('change', () => { const r = cacheMov[mvAtual]; if (r && r.raiz.userData.gCotas) r.raiz.userData.gCotas.visible = document.getElementById('vCotas').checked; pedir(); });
 function rotulos(){
   lbls.forEach(l => l.remove()); lbls.length = 0; if (!D) return;
   const ocup = [];
@@ -367,6 +375,7 @@ function rotulos(){
   const raiz = cacheMov[mvAtual].raiz;
   if (sel != null && objs[sel] && objs[sel].p.n && objs[sel].g.visible) ponto(raiz.localToWorld(objs[sel].base.clone()).add(objs[sel].g.position), String(objs[sel].p.n), 'pn sel', true);
   if ($('vNum').checked) objs.forEach((o, k) => { if (k === sel || !o.p.n || !o.g.visible || !o.mesh.visible || (sel != null && (isolar || o.mesh.material.opacity < 0.5))) return; ponto(raiz.localToWorld(o.base.clone()).add(o.g.position), String(o.p.n), 'pn'); });
+  if ($('vCotas') && $('vCotas').checked && raiz.userData.cotas && !(+$('exp').value > 0)) raiz.userData.cotas.forEach(c => ponto(raiz.localToWorld(new THREE.Vector3((c.a[0] + c.b[0]) / 2, (c.a[1] + c.b[1]) / 2, (c.a[2] + c.b[2]) / 2)), c.t, 'cota' + (c.tipo === 'fora' ? ' fora' : ''), true));
   if (sel == null || !$('vRot').checked) return; const o = objs[sel]; if (!o.g.visible) return;
   o.us.forEach((u,k) => { if (!u.mesh.visible) return; const d = u.d; ponto(raiz.localToWorld(u.pos.clone()).add(o.g.position), `${k+1} · ${d.f === 'c' ? 'Ø' + +(d.r*2).toFixed(0) : d.f === 'r' ? +d.w.toFixed(0) + '×' + +d.h.toFixed(0) : 'recorte'}`); });
 }
