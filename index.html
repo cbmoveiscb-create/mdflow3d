@@ -121,13 +121,18 @@ function montar(mv, detalhe){
     const mirror = X.clone().cross(Y).dot(Z) < 0, Xr = mirror ? X.clone().multiplyScalar(-1) : X; if (mirror) O = O.clone().add(X.clone().multiplyScalar(p.W));
     const m = new THREE.Matrix4().makeBasis(Xr, Y, Z).setPosition(O), g = new THREE.Group(); raiz.add(g);
     let geo; if (p.poly && p.poly.v && p.poly.f) { const ar = []; p.poly.f.forEach(fc => { for (let i = 1; i + 1 < fc.length; i++) [fc[0], fc[i], fc[i+1]].forEach(ix => ar.push(...p.poly.v[ix])); }); geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(ar, 3)); geo.computeVertexNormals(); }
-    else geo = new THREE.ExtrudeGeometry(shapeDe(p.cont || [[0,0],[p.W,0],[p.W,p.H],[0,p.H]], p.W, mirror), { depth: p.T, bevelEnabled:false, curveSegments: detalhe ? 12 : 4 });
+    else { const sh = shapeDe(p.cont || [[0,0],[p.W,0],[p.W,p.H],[0,p.H]], p.W, mirror), mx = x => mirror ? p.W - x : x, M = 0.5;
+      (p.us || []).forEach(u => { if (u.t !== 'recorte') return; const h = new THREE.Path();   // recorte passante = furo na peça
+        if (u.f === 'r' && u.x > M && u.y > M && u.x + u.w < p.W - M && u.y + u.h < p.H - M) { const xa = mx(u.x), xb = mx(u.x + u.w); h.moveTo(xa, u.y); h.lineTo(xb, u.y); h.lineTo(xb, u.y + u.h); h.lineTo(xa, u.y + u.h); h.lineTo(xa, u.y); }
+        else if (u.f === 'c' && u.x - u.r > M && u.y - u.r > M && u.x + u.r < p.W - M && u.y + u.r < p.H - M) h.absarc(mx(u.x), u.y, u.r, 0, Math.PI * 2, false);
+        else return; sh.holes.push(h); u._furo = true; });
+      geo = new THREE.ExtrudeGeometry(sh, { depth: p.T, bevelEnabled:false, curveSegments: detalhe ? 12 : 4 }); }
     const mG = p.poly && p.poly.v ? new THREE.Matrix4() : m;
     const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: p.cor, roughness: .8, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1 }));
     mesh.matrixAutoUpdate = false; mesh.matrix.copy(mG); g.add(mesh);
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), linhaMat); edges.matrixAutoUpdate = false; edges.matrix.copy(mG); g.add(edges);
     const us = [];
-    if (detalhe) p.us.forEach(u => {
+    if (detalhe) p.us.forEach(u => { if (u._furo) return;   // furo já recortado na peça
       let ug, cx, cy; const prof = Math.max(0.6, u.prof || 0.6), up = 0.35;
       if (u.f === 'c') { ug = new THREE.CylinderGeometry(u.r, u.r, prof + up, 24); ug.rotateX(Math.PI/2); cx = mirror ? p.W - u.x : u.x; cy = u.y; ug.translate(cx, cy, (prof - up)/2); }
       else if (u.f === 'r') { ug = new THREE.BoxGeometry(u.w, u.h, prof + up); cx = mirror ? p.W - (u.x + u.w/2) : u.x + u.w/2; cy = u.y + u.h/2; ug.translate(cx, cy, (prof - up)/2); }
